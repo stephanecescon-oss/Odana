@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Odana</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Odana">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#17404c">
+<link rel="apple-touch-icon" href="icone.png">
+<link rel="icon" href="icone.png">
+<style>
+:root{--nuit:#17404c;--eau:#0f2f39;--givre:#eaf3f1;--brume:#b4d0d1;--soleil:#f5cd83;--encre:#12323b}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:var(--nuit);color:var(--givre);font-family:"Avenir Next",Avenir,"Segoe UI",sans-serif}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--givre);outline-offset:3px}
+#scene{position:fixed;inset:0;height:100dvh;overflow:hidden;cursor:pointer}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+header{position:absolute;top:calc(env(safe-area-inset-top) + 10px);left:24px;right:14px;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:20px;font-weight:600}
+.lien{background:none;border:0;padding:12px 10px;font-size:16px;color:var(--brume);cursor:pointer}
+#dit{position:absolute;left:24px;right:24px;top:calc(env(safe-area-inset-top) + 72px);max-width:34ch;max-height:28dvh;overflow:auto;font-size:27px;line-height:1.28;font-weight:500;text-wrap:pretty}
+#dit.long{font-size:21px;line-height:1.38}
+#soleil{position:absolute;left:50%;width:132px;height:132px;margin:-66px 0 0 -66px;border:0;border-radius:50%;background:none;color:var(--encre);display:grid;place-items:center;cursor:pointer}
+#soleil svg{width:44px;height:44px}
+#bas{position:absolute;left:24px;right:24px;bottom:calc(env(safe-area-inset-bottom) + 16px);text-align:center}
+#etat{font-size:18px;font-weight:500}
+#entendu{font-size:17px;line-height:1.4;color:var(--brume);margin:6px auto 16px;min-height:24px;max-width:36ch;max-height:72px;overflow:hidden}
+form{display:flex;gap:8px;max-width:520px;margin:auto}
+#texte{flex:1;min-width:0;height:50px;padding:0 16px;border:1px solid #5d858c;border-radius:6px;background:#0c2831;font-size:17px}
+#texte::placeholder{color:#9fbfc1;opacity:1}
+.plein{height:50px;padding:0 18px;border:0;border-radius:6px;background:var(--givre);color:var(--encre);font-weight:600;font-size:17px;cursor:pointer}
+dialog{border:0;padding:24px 24px calc(env(safe-area-inset-bottom) + 24px);width:100%;max-width:560px;max-height:90dvh;overflow:auto;margin:auto auto 0;background:var(--givre);color:var(--encre);border-radius:14px 14px 0 0}
+dialog::backdrop{background:#08202899}
+dialog h2{font-size:24px;font-weight:600;margin-bottom:6px}
+dialog p{font-size:16px;line-height:1.45;margin-bottom:18px;color:#365860}
+dialog label{display:block;font-weight:600;font-size:17px;margin-bottom:8px}
+dialog select{width:100%;height:50px;padding:0 12px;font-size:17px;background:#fff;border:1px solid #6c8c92;border-radius:6px;margin-bottom:20px}
+.bouts{display:flex;justify-content:space-between;font-size:15px;color:#365860;margin:2px 0 20px}
+input[type=range]{width:100%;height:32px;accent-color:#1d5a69}
+dialog .coche{display:flex;gap:12px;align-items:center;margin:0 0 22px;font-weight:500}
+.coche input{width:26px;height:26px;flex:none;accent-color:#1d5a69}
+.rang{display:flex;gap:10px}
+.rang button{flex:1}
+.fonce{background:#1d5a69;color:#fff}
+.clair{background:#cfe0df}
+dialog :focus-visible{outline-color:#1d5a69}
+@media (orientation:landscape) and (max-height:500px){#dit,#bas{right:auto;width:54%}#dit{top:62px;font-size:22px;max-height:38dvh}#dit.long{font-size:18px}#bas{text-align:left}#entendu{margin:4px 0 10px}form{margin:0}}
+</style>
+</head>
+<body>
+<main id="scene">
+  <canvas id="toile" aria-hidden="true"></canvas>
+  <header><h1>Odana</h1><button class="lien" id="ouvrir" type="button">Réglages</button></header>
+  <p id="dit" aria-live="polite"></p>
+  <button id="soleil" type="button" aria-label="Parler à Odana"></button>
+  <div id="bas">
+    <p id="etat" role="status"></p>
+    <p id="entendu"></p>
+    <form id="ecrire"><input id="texte" type="text" aria-label="Écrire à Odana" placeholder="Ou écris-lui ici" autocomplete="off" enterkeyhint="send"><button class="plein">Envoyer</button></form>
+  </div>
+</main>
+<dialog id="reglages" aria-labelledby="titre">
+  <h2 id="titre">La voix d’Odana</h2>
+  <p id="infovoix">Essaie les voix françaises de ton iPhone, puis ajuste-les.</p>
+  <label for="voix">Voix</label><select id="voix"></select>
+  <label for="ton">Hauteur</label><input id="ton" type="range" min="0.6" max="1.2" step="0.05"><div class="bouts"><span>Plus grave</span><span>Plus aiguë</span></div>
+  <label for="debit">Débit</label><input id="debit" type="range" min="0.7" max="1.2" step="0.05"><div class="bouts"><span>Plus lent</span><span>Plus rapide</span></div>
+  <label class="coche"><input id="suite" type="checkbox">Elle réécoute après avoir répondu</label>
+  <div class="rang"><button class="plein fonce" id="essai" type="button">Écouter</button><button class="plein clair" id="fermer" type="button">Fermer</button></div>
+</dialog>
+<script>
+"use strict";
+const VERSION="1.0";
+const $=i=>document.getElementById(i);
+
+/* ---------- Réglages, gardés sur ce téléphone ---------- */
+const reg={voix:"",ton:.9,debit:.95,suite:true};
+try{Object.assign(reg,JSON.parse(localStorage.getItem("odana-reglages")||"{}"))}catch(e){}
+const garder=()=>{try{localStorage.setItem("odana-reglages",JSON.stringify(reg))}catch(e){}};
+
+/* ---------- Cerveau : réponses d'exemple (V1) ----------
+   En V2, seule la fonction repondre() changera. */
+const simple=t=>t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’']/g," ");
+const REPONSES=[
+ [/suicid|mourir|envie d en finir|en finir avec la vie|plus envie de vivre/,()=>"Ce que tu dis est important, et moi je n'ai que des phrases d'exemple. Appelle le 3114, c'est gratuit, jour et nuit. En danger immédiat, fais le 15 ou le 112."],
+ [/quelle heure/,()=>"Il est "+new Date().toLocaleTimeString("fr-FR",{hour:"numeric",minute:"2-digit"}).replace(":"," heures ")+"."],
+ [/quel jour|quelle date/,()=>"Nous sommes le "+new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})+"."],
+ [/qui es.tu|qui est.tu|t es qui|ton nom|tu t appelles|presente.toi/,()=>"Je suis Odana, ta partenaire de réflexion. Je te conseille, je te contredis s'il le faut, et c'est toi qui décides. Pour l'instant, je n'ai que quelques phrases d'exemple."],
+ [/que sais.tu|tu sais faire|peux.tu faire|tu peux faire|tu sers/,()=>"Aujourd'hui, je t'écoute, je te parle, et je sais donner l'heure et la date. Réfléchir vraiment avec toi, ce sera pour la prochaine version."],
+ [/road|gps|application|appli\b/,()=>"Exemple de ce que je te dirai : avant d'ajouter une fonction, demande-toi quel problème elle règle pour un chauffeur. Si tu hésites, fais-la essayer d'abord."],
+ [/idee|projet|ton avis|tu en penses|t en penses/,()=>"Exemple de ma méthode : on prend cinq minutes. D'abord ce que ça t'apporte, ensuite ce que ça risque de te coûter. Après, tu tranches."],
+ [/fatigue|suis creve|pas bien|ca va pas|ca ne va pas|pas la forme|pas terrible|\bmarre\b|triste/,()=>"D'accord. On y va doucement, alors. Si tu conduis et que tu es fatigué, arrête-toi dès que c'est possible. Le reste attendra."],
+ [/blague|drole|\brire\b/,()=>"Je suis une intelligence artificielle sans cerveau pour l'instant. Honnêtement, la blague, c'est moi."],
+ [/au revoir|bonne nuit|a demain|\ba plus( tard)?$|salut a toi|on s arrete/,()=>"À bientôt, Stéphane. Prends soin de toi.",true],
+ [/merci/,()=>"Avec plaisir."],
+ [/(ca|je) va(is)? (tres |super )?bien|en forme|la forme|nickel|impec|tranquille/,()=>"Content de l'apprendre. Enfin, contente. De quoi veux-tu qu'on parle ?"],
+ [/bonjour|bonsoir|salut|coucou|hello|ca va|vas.tu/,()=>"Je vais bien, merci. Et toi, qu'est-ce qui t'amène ?"]
+];
+async function repondre(t){
+  const s=simple(t);
+  for(const [r,f,fin] of REPONSES) if(r.test(s)) return {texte:f(),fin:!!fin};
+  return {texte:"Je t'ai bien entendu, mais je ne sais pas encore répondre à ça. Je n'ai que des phrases d'exemple, et je préfère te le dire plutôt qu'inventer."};
+}
+
+/* ---------- États ---------- */
+const MICRO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>';
+const STOP='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></svg>';
+const ETATS={
+ repos:["Appuie pour parler",MICRO,"Parler à Odana"],
+ ecoute:["Je t’écoute",STOP,"J’ai fini de parler"],
+ pense:["Un instant","","Odana prépare sa réponse"],
+ parle:["Appuie pour l’interrompre",STOP,"Interrompre Odana"]
+};
+let etat="repos",accueilli=false,tour=0;
+function passer(e,msg){etat=e;$("etat").textContent=msg||ETATS[e][0];$("soleil").innerHTML=ETATS[e][1];$("soleil").setAttribute("aria-label",ETATS[e][2])}
+function afficher(t){$("dit").textContent=t;$("dit").classList.toggle("long",t.length>110);$("dit").scrollTop=0}
+const accueil=()=>{const h=new Date().getHours();return (h>=18||h<5?"Bonsoir":"Bonjour")+" Stéphane. Comment vas-tu, et que puis-je faire pour toi ?"};
+
+/* ---------- Voix ---------- */
+const synth=window.speechSynthesis;
+let voix=[],file=[],impulsion=0;
+const PREF=["audrey","aurelie","amelie","marie","virginie","denise","google"];
+function chargerVoix(){
+  if(!synth)return;
+  voix=synth.getVoices().filter(v=>/^fr/i.test(v.lang));
+  const rang=v=>{const n=simple(v.name);let i=PREF.findIndex(p=>n.includes(p));if(i<0)i=50;return i+(/fr.fr/i.test(v.lang)?0:.5)};
+  voix.sort((a,b)=>rang(a)-rang(b));
+  const s=$("voix");s.textContent="";
+  for(const v of voix){const o=document.createElement("option");o.value=v.voiceURI;o.textContent=v.name+(/fr.ca/i.test(v.lang)?" (Québec)":"");s.append(o)}
+  s.disabled=!voix.length;
+  if(!voix.length){const o=document.createElement("option");o.textContent="Voix par défaut";s.append(o)}
+  else s.value=(voix.find(v=>v.voiceURI===reg.voix)||voix[0]).voiceURI;
+}
+if(synth){chargerVoix();synth.addEventListener?.("voiceschanged",chargerVoix)}
+function dire(t){
+  return new Promise(ok=>{
+    if(!synth||!window.SpeechSynthesisUtterance)return ok(false);
+    synth.cancel();
+    const v=voix.find(v=>v.voiceURI===reg.voix)||voix[0];
+    const phrases=t.match(/[^.!?]+[.!?]*\s*/g)||[t];
+    let garde,demarre=false,fini=false;
+    const fin=b=>{if(fini)return;fini=true;clearTimeout(garde);ok(b)};
+    const armer=ms=>{clearTimeout(garde);garde=setTimeout(()=>{synth.cancel();fin(demarre)},ms)};
+    // Les phrases restent dans « file » : sinon l'iPhone peut les couper en route.
+    file=phrases.map((p,i)=>{
+      const u=new SpeechSynthesisUtterance(p.trim());
+      u.lang=v?v.lang:"fr-FR";if(v)u.voice=v;u.pitch=+reg.ton;u.rate=+reg.debit;
+      u.onstart=()=>{demarre=true;impulsion=1;armer(5000+p.length*170/reg.debit)};
+      u.onboundary=()=>{impulsion=1};
+      u.onend=()=>{if(i===phrases.length-1)fin(true)};
+      u.onerror=()=>fin(demarre);
+      return u;
+    });
+    armer(4000);
+    file.forEach(u=>synth.speak(u));
+  });
+}
+async function parler(t,ecouterApres){
+  const moi=++tour;couperMicro();afficher(t);passer("parle");
+  const entendu=await dire(t);
+  if(moi!==tour)return;
+  if(!entendu)return passer("repos","Le son n’a pas démarré. Appuie pour parler");
+  if(ecouterApres&&reg.suite&&!document.hidden)ecouter(true);else passer("repos");
+}
+
+/* ---------- Micro ---------- */
+const Reco=window.SpeechRecognition||window.webkitSpeechRecognition;
+let reco=null,minuteur=null;
+function couperMicro(){clearTimeout(minuteur);if(reco){const r=reco;reco=null;try{r.abort()}catch(e){}}}
+function ecouter(auto){
+  const moi=++tour;couperMicro();synth?.cancel();
+  if(!Reco){passer("repos","Micro indisponible ici : écris, ou dicte avec le clavier");return}
+  const r=reco=new Reco();let phrase="",clos=false,souci="";
+  r.lang="fr-FR";r.interimResults=true;r.continuous=false;
+  const finir=()=>{
+    if(clos)return;clos=true;clearTimeout(minuteur);
+    if(moi!==tour)return;
+    reco=null;try{r.abort()}catch(e){}
+    if(phrase.trim())return recevoir(phrase.trim());
+    if(souci==="not-allowed"||souci==="service-not-allowed")
+      passer("repos",auto?"Appuie pour me répondre":"Micro refusé : autorise-le dans les réglages de l’iPhone");
+    else if(souci==="network")passer("repos","Pas de réseau pour le micro. Réessaie");
+    else passer("repos",auto?"Appuie pour parler":"Je n’ai rien entendu. Appuie pour réessayer");
+  };
+  finirEcoute=finir;
+  const attendre=ms=>{clearTimeout(minuteur);minuteur=setTimeout(finir,ms)};
+  r.onresult=e=>{if(moi!==tour||clos)return;phrase=Array.from(e.results,x=>x[0].transcript).join(" ");$("entendu").textContent=phrase;impulsion=1;attendre(1800)};
+  r.onerror=e=>{souci=e.error;finir()};
+  r.onend=finir;
+  $("entendu").textContent="";passer("ecoute");attendre(9000);
+  try{r.start()}catch(e){souci="start";finir()}
+}
+let finirEcoute=()=>{};
+async function recevoir(t){
+  const moi=++tour;$("entendu").textContent="Toi : "+t;passer("pense");
+  const [rep]=await Promise.all([repondre(t),new Promise(r=>setTimeout(r,450))]);
+  if(moi!==tour)return;
+  parler(rep.texte,!rep.fin);
+}
+
+/* ---------- Gestes ---------- */
+function appui(){
+  if(etat==="pense")return;
+  if(!accueilli){accueilli=true;return parler(accueil(),true)}
+  if(etat==="ecoute")return finirEcoute();
+  if(etat==="parle"){tour++;synth?.cancel();return passer("repos")}
+  ecouter(false);
+}
+$("scene").addEventListener("click",e=>{if(e.target.closest("form,#ouvrir"))return;$("texte").blur();appui()});
+$("ecrire").addEventListener("submit",e=>{e.preventDefault();const t=$("texte").value.trim();if(!t)return;$("texte").value="";$("texte").blur();accueilli=true;couperMicro();
+  synth?.cancel();try{synth?.speak(new SpeechSynthesisUtterance(" "))}catch(x){} // autorise le son sur iPhone
+  recevoir(t)});
+$("texte").addEventListener("focus",()=>{if(etat==="ecoute"){tour++;couperMicro();passer("repos")}});
+$("ouvrir").onclick=()=>{tour++;couperMicro();synth?.cancel();passer("repos");chargerVoix();$("ton").value=reg.ton;$("debit").value=reg.debit;$("suite").checked=reg.suite;$("reglages").showModal()};
+$("fermer").onclick=()=>$("reglages").close();
+$("reglages").addEventListener("close",()=>synth?.cancel());
+$("reglages").addEventListener("click",e=>{if(e.target===$("reglages"))$("reglages").close()});
+$("voix").onchange=e=>{reg.voix=e.target.value;garder()};
+$("ton").oninput=e=>{reg.ton=+e.target.value;garder()};
+$("debit").oninput=e=>{reg.debit=+e.target.value;garder()};
+$("suite").onchange=e=>{reg.suite=e.target.checked;garder()};
+$("essai").onclick=async()=>{const b=await dire("Bonjour Stéphane, c'est Odana. Est-ce que ma voix te convient pour faire la route ensemble ?");$("infovoix").textContent=b?"Essaie les voix françaises de ton iPhone, puis ajuste-les.":"Aucun son. Vérifie le volume et le mode silencieux, puis réessaie."};
+document.addEventListener("visibilitychange",()=>{if(document.hidden){tour++;couperMicro();synth?.cancel();if(etat!=="repos")passer("repos")}});
+
+/* ---------- Le soleil : bas quand elle écoute, haut quand elle parle ---------- */
+const c=$("toile"),x=c.getContext("2d"),calme=matchMedia("(prefers-reduced-motion:reduce)");
+let L=0,H=0,haut=.7,force=.1,avant=0,phase=0;
+function taille(){const d=Math.min(devicePixelRatio||1,2);L=c.clientWidth;H=c.clientHeight;c.width=L*d;c.height=H*d;x.setTransform(d,0,0,d,0,0)}
+addEventListener("resize",taille);taille();
+function dessin(t){
+  const dt=Math.min((t-avant)/1000,.05);avant=t;
+  const but={repos:.72,ecoute:.5,pense:.6,parle:1.3}[etat];
+  haut+=(but-haut)*(calme.matches?1:Math.min(1,dt*3));
+  impulsion*=Math.exp(-dt*4);
+  const f={repos:.12,ecoute:.45,pense:.2,parle:.5}[etat]+impulsion*.5;
+  force+=(f-force)*Math.min(1,dt*6);
+  if(!calme.matches)phase+=dt*(.7+force*2.6);
+  const hz=H*.6,R=66,sy=hz-R*haut,cx=L>H&&H<=500?L*.79:L/2;
+  let g=x.createLinearGradient(0,0,0,hz);g.addColorStop(0,"#17404c");g.addColorStop(.55,"#27606b");g.addColorStop(1,"#79a39c");
+  x.fillStyle=g;x.fillRect(0,0,L,hz);
+  // crêtes lointaines
+  x.fillStyle="#3f7478";x.beginPath();x.moveTo(0,hz);
+  for(let i=0;i<=L+6;i+=6)x.lineTo(i,hz-10-Math.abs(Math.sin(i*.011+.6))*20*Math.abs((i-cx)/cx)-Math.sin(i*.05)*2);
+  x.lineTo(L+6,hz);x.fill();
+  x.fillStyle="#f5cd83";x.beginPath();x.arc(cx,sy,R,0,7);x.fill();
+  g=x.createLinearGradient(0,hz,0,H);g.addColorStop(0,"#1f525d");g.addColorStop(.4,"#0f2f39");g.addColorStop(1,"#0b2630");
+  x.fillStyle=g;x.fillRect(0,hz,L,H);
+  // reflet : des bandes que la voix écarte
+  const y0=hz+6;
+  for(let i=0;i<9;i++){
+    const y=y0+i*(7+i*.55),w=R*(1-i*.085)*(1+force*.9*Math.sin(phase*2+i*1.7)),dx=Math.sin(phase*1.3+i)*force*12;
+    x.globalAlpha=.8-i*.085;x.fillStyle="#f5cd83";x.beginPath();x.roundRect(cx-w+dx,y,Math.max(4,w*2),3.2,1.6);x.fill();
+  }
+  x.globalAlpha=1;
+  $("soleil").style.top=sy+"px";$("soleil").style.left=cx+"px";
+  requestAnimationFrame(dessin);
+}
+passer("repos");afficher(accueil());requestAnimationFrame(dessin);
+</script>
+</body>
+</html>
