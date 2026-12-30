@@ -71,11 +71,17 @@ dialog :focus-visible{outline-color:#1d5a69}
   <label for="debit">Débit</label><input id="debit" type="range" min="0.7" max="1.2" step="0.05"><div class="bouts"><span>Plus lent</span><span>Plus rapide</span></div>
   <label class="coche"><input id="suite" type="checkbox">Elle réécoute après avoir répondu</label>
   <div class="rang"><button class="plein fonce" id="essai" type="button">Écouter</button><button class="plein clair" id="fermer" type="button">Fermer</button></div>
+  <button class="lien" id="copier" type="button" style="color:#1d5a69;width:100%;margin-top:10px">Copier le journal technique</button>
 </dialog>
 <script>
 "use strict";
-const VERSION="1.0";
+const VERSION="1.1";
 const $=i=>document.getElementById(i);
+
+/* ---------- Journal technique : jamais les paroles, rien n'est envoyé ---------- */
+const journal=[],T0=Date.now();
+const noter=m=>{journal.push(((Date.now()-T0)/1000).toFixed(1)+"s "+m);if(journal.length>80)journal.shift()};
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- Réglages, gardés sur ce téléphone ---------- */
 const reg={voix:"",ton:.9,debit:.95,suite:true};
@@ -111,9 +117,10 @@ const MICRO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 const STOP='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></svg>';
 const ETATS={
  repos:["Appuie pour parler",MICRO,"Parler à Odana"],
- ecoute:["Je t’écoute",STOP,"J’ai fini de parler"],
+ ouvre:["J’ouvre le micro, attends…","","Annuler l’écoute"],
+ ecoute:["Je t’écoute, parle",STOP,"J’ai fini de parler"],
  pense:["Un instant","","Odana prépare sa réponse"],
- parle:["Appuie pour l’interrompre",STOP,"Interrompre Odana"]
+ parle:["Appuie pour me couper et parler",STOP,"Interrompre Odana"]
 };
 let etat="repos",accueilli=false,tour=0;
 function passer(e,msg){etat=e;$("etat").textContent=msg||ETATS[e][0];$("soleil").innerHTML=ETATS[e][1];$("soleil").setAttribute("aria-label",ETATS[e][2])}
@@ -136,63 +143,103 @@ function chargerVoix(){
   else s.value=(voix.find(v=>v.voiceURI===reg.voix)||voix[0]).voiceURI;
 }
 if(synth){chargerVoix();synth.addEventListener?.("voiceschanged",chargerVoix)}
-function dire(t){
+let prise=0,finVoix=0,aRedire=null;
+function silence(){prise++;if(synth&&(synth.speaking||synth.pending)){synth.cancel();finVoix=Date.now()}}
+// Un essai de lecture. Rend vrai seulement si la voix a vraiment été jouée.
+function lancer(t,avecVoix,delai){
   return new Promise(ok=>{
-    if(!synth||!window.SpeechSynthesisUtterance)return ok(false);
-    synth.cancel();
-    const v=voix.find(v=>v.voiceURI===reg.voix)||voix[0];
+    const v=avecVoix?(voix.find(v=>v.voiceURI===reg.voix)||voix[0]):null;
     const phrases=t.match(/[^.!?]+[.!?]*\s*/g)||[t];
-    let garde,demarre=false,fini=false;
+    let garde,debut=0,fini=false;
     const fin=b=>{if(fini)return;fini=true;clearTimeout(garde);ok(b)};
-    const armer=ms=>{clearTimeout(garde);garde=setTimeout(()=>{synth.cancel();fin(demarre)},ms)};
+    const armer=ms=>{clearTimeout(garde);garde=setTimeout(()=>fin(!!debut),ms)};
     // Les phrases restent dans « file » : sinon l'iPhone peut les couper en route.
     file=phrases.map((p,i)=>{
       const u=new SpeechSynthesisUtterance(p.trim());
       u.lang=v?v.lang:"fr-FR";if(v)u.voice=v;u.pitch=+reg.ton;u.rate=+reg.debit;
-      u.onstart=()=>{demarre=true;impulsion=1;armer(5000+p.length*170/reg.debit)};
+      u.onstart=()=>{if(!debut){debut=Date.now();noter("voix : démarre")}impulsion=1;armer(5000+p.length*170/reg.debit)};
       u.onboundary=()=>{impulsion=1};
-      u.onend=()=>{if(i===phrases.length-1)fin(true)};
-      u.onerror=()=>fin(demarre);
+      // Une lecture finie beaucoup trop vite n'a pas été entendue.
+      u.onend=()=>{if(i===phrases.length-1)fin(!!debut&&Date.now()-debut>t.length*15)};
+      u.onerror=e=>{noter("voix : erreur "+e.error);fin(false)};
       return u;
     });
-    armer(4000);
+    armer(delai);
+    if(synth.paused)synth.resume();
     file.forEach(u=>synth.speak(u));
   });
 }
-async function parler(t,ecouterApres){
-  const moi=++tour;couperMicro();afficher(t);passer("parle");
+async function dire(t){
+  if(!synth||!window.SpeechSynthesisUtterance)return false;
+  const occupee=synth.speaking||synth.pending;
+  silence();const p=++prise;
+  // L'iPhone avale la voix si on parle juste après une coupure, ou si le micro n'est pas rendu.
+  if(occupee)await pause(250);
+  if(fermeture)await fermeture;
+  for(let n=1;n<=2;n++){
+    if(p!==prise)return false;
+    const b=await lancer(t,n===1,n===1?3000:4000);
+    if(p!==prise)return false;
+    if(b){finVoix=Date.now();noter("voix : finie");return true}
+    noter("voix : muette, essai "+n);
+    synth.cancel();await pause(350);
+  }
+  return false;
+}
+async function parler(t,ecouterApres,redite){
+  const moi=++tour;aRedire=null;couperMicro();afficher(t);passer("parle");
   const entendu=await dire(t);
   if(moi!==tour)return;
-  if(!entendu)return passer("repos","Le son n’a pas démarré. Appuie pour parler");
+  if(!entendu){
+    if(redite)return passer("repos","Pas de son : vérifie le volume et le mode silencieux");
+    aRedire=[t,ecouterApres];return passer("repos","Le son n’est pas parti. Appuie pour m’entendre");
+  }
   if(ecouterApres&&reg.suite&&!document.hidden)ecouter(true);else passer("repos");
 }
 
 /* ---------- Micro ---------- */
 const Reco=window.SpeechRecognition||window.webkitSpeechRecognition;
-let reco=null,minuteur=null;
-function couperMicro(){clearTimeout(minuteur);if(reco){const r=reco;reco=null;try{r.abort()}catch(e){}}}
-function ecouter(auto){
-  const moi=++tour;couperMicro();synth?.cancel();
+let reco=null,minuteur=null,fermeture=null,microOk=false;
+// Coupe le micro et retient le moment où l'iPhone l'a vraiment rendu.
+function liberer(r){
+  if(r.termine)return;
+  const f=Promise.race([new Promise(ok=>{r.rendu=ok}),pause(1200)]).then(()=>pause(300)).then(()=>{if(fermeture===f)fermeture=null});
+  fermeture=f;try{r.abort()}catch(e){}
+}
+function couperMicro(){clearTimeout(minuteur);if(reco){const r=reco;reco=null;liberer(r)}}
+async function ecouter(auto,essai=1){
+  const moi=++tour;couperMicro();silence();
   if(!Reco){passer("repos","Micro indisponible ici : écris, ou dicte avec le clavier");return}
-  const r=reco=new Reco();let phrase="",clos=false,souci="";
+  $("entendu").textContent="";passer("ouvre");
+  let annule=false;finirEcoute=()=>{annule=true;tour++;passer("repos")};
+  if(fermeture)await fermeture;
+  const reste=400-(Date.now()-finVoix);if(reste>0)await pause(reste);
+  if(annule||moi!==tour)return;
+  const r=reco=new Reco();let phrase="",clos=false,souci="",debut=0;
   r.lang="fr-FR";r.interimResults=true;r.continuous=false;
-  const finir=()=>{
+  const finir=voulu=>{
     if(clos)return;clos=true;clearTimeout(minuteur);
     if(moi!==tour)return;
-    reco=null;try{r.abort()}catch(e){}
+    reco=null;liberer(r);
     if(phrase.trim())return recevoir(phrase.trim());
+    noter("micro : rien ("+(souci||"silence")+"), essai "+essai);
+    if(voulu===true)return passer("repos");
     if(souci==="not-allowed"||souci==="service-not-allowed")
-      passer("repos",auto?"Appuie pour me répondre":"Micro refusé : autorise-le dans les réglages de l’iPhone");
-    else if(souci==="network")passer("repos","Pas de réseau pour le micro. Réessaie");
-    else passer("repos",auto?"Appuie pour parler":"Je n’ai rien entendu. Appuie pour réessayer");
+      return passer("repos",auto?"Appuie pour me répondre":"Micro refusé : autorise-le dans les réglages de l’iPhone");
+    if(souci==="network")return passer("repos","Pas de réseau pour le micro. Réessaie");
+    // Le micro ne s'est pas ouvert, ou s'est refermé aussitôt : on le relance une fois.
+    if(essai<2&&(!debut||Date.now()-debut<1500))return ecouter(auto,essai+1);
+    passer("repos",auto?"Appuie pour parler":"Je n’ai rien entendu. Appuie pour réessayer");
   };
-  finirEcoute=finir;
+  finirEcoute=()=>finir(true);
   const attendre=ms=>{clearTimeout(minuteur);minuteur=setTimeout(finir,ms)};
-  r.onresult=e=>{if(moi!==tour||clos)return;phrase=Array.from(e.results,x=>x[0].transcript).join(" ");$("entendu").textContent=phrase;impulsion=1;attendre(1800)};
+  r.onstart=()=>{if(moi!==tour||clos)return;debut=Date.now();microOk=true;noter("micro : ouvert");passer("ecoute");attendre(9000)};
+  r.onresult=e=>{if(moi!==tour||clos)return;if(!phrase)noter("micro : entend");phrase=Array.from(e.results,x=>x[0].transcript).join(" ");$("entendu").textContent=phrase;impulsion=1;attendre(1800)};
   r.onerror=e=>{souci=e.error;finir()};
-  r.onend=finir;
-  $("entendu").textContent="";passer("ecoute");attendre(9000);
-  try{r.start()}catch(e){souci="start";finir()}
+  r.onend=()=>{r.termine=true;r.rendu?.();finir()};
+  // La première fois, l'iPhone peut demander l'autorisation : on laisse le temps de répondre.
+  attendre(microOk?3500:30000);
+  try{r.start()}catch(e){souci="start";r.termine=true;finir()}
 }
 let finirEcoute=()=>{};
 async function recevoir(t){
@@ -206,25 +253,29 @@ async function recevoir(t){
 function appui(){
   if(etat==="pense")return;
   if(!accueilli){accueilli=true;return parler(accueil(),true)}
-  if(etat==="ecoute")return finirEcoute();
-  if(etat==="parle"){tour++;synth?.cancel();return passer("repos")}
+  if(etat==="ecoute"||etat==="ouvre")return finirEcoute();
+  if(aRedire){const [t,e]=aRedire;return parler(t,e,true)}
   ecouter(false);
 }
 $("scene").addEventListener("click",e=>{if(e.target.closest("form,#ouvrir"))return;$("texte").blur();appui()});
 $("ecrire").addEventListener("submit",e=>{e.preventDefault();const t=$("texte").value.trim();if(!t)return;$("texte").value="";$("texte").blur();accueilli=true;couperMicro();
-  synth?.cancel();try{synth?.speak(new SpeechSynthesisUtterance(" "))}catch(x){} // autorise le son sur iPhone
+  aRedire=null;silence();try{synth?.speak(new SpeechSynthesisUtterance(" "))}catch(x){} // autorise le son sur iPhone
   recevoir(t)});
-$("texte").addEventListener("focus",()=>{if(etat==="ecoute"){tour++;couperMicro();passer("repos")}});
-$("ouvrir").onclick=()=>{tour++;couperMicro();synth?.cancel();passer("repos");chargerVoix();$("ton").value=reg.ton;$("debit").value=reg.debit;$("suite").checked=reg.suite;$("reglages").showModal()};
+$("texte").addEventListener("focus",()=>{if(etat==="ecoute"||etat==="ouvre"){tour++;couperMicro();passer("repos")}});
+$("ouvrir").onclick=()=>{tour++;couperMicro();silence();passer("repos");chargerVoix();$("ton").value=reg.ton;$("debit").value=reg.debit;$("suite").checked=reg.suite;$("reglages").showModal()};
 $("fermer").onclick=()=>$("reglages").close();
-$("reglages").addEventListener("close",()=>synth?.cancel());
+$("reglages").addEventListener("close",()=>silence());
 $("reglages").addEventListener("click",e=>{if(e.target===$("reglages"))$("reglages").close()});
+$("copier").onclick=async()=>{
+  const t="Odana "+VERSION+(navigator.standalone?" (écran d'accueil)":" (navigateur)")+"\n"+navigator.userAgent+"\n"+voix.length+" voix françaises, micro "+(Reco?"présent":"absent")+"\n"+journal.join("\n");
+  try{await navigator.clipboard.writeText(t);$("copier").textContent="Journal copié"}catch(e){prompt("Copie ce texte :",t)}
+};
 $("voix").onchange=e=>{reg.voix=e.target.value;garder()};
 $("ton").oninput=e=>{reg.ton=+e.target.value;garder()};
 $("debit").oninput=e=>{reg.debit=+e.target.value;garder()};
 $("suite").onchange=e=>{reg.suite=e.target.checked;garder()};
 $("essai").onclick=async()=>{const b=await dire("Bonjour Stéphane, c'est Odana. Est-ce que ma voix te convient pour faire la route ensemble ?");$("infovoix").textContent=b?"Essaie les voix françaises de ton iPhone, puis ajuste-les.":"Aucun son. Vérifie le volume et le mode silencieux, puis réessaie."};
-document.addEventListener("visibilitychange",()=>{if(document.hidden){tour++;couperMicro();synth?.cancel();if(etat!=="repos")passer("repos")}});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){tour++;couperMicro();silence();if(etat!=="repos")passer("repos")}});
 
 /* ---------- Le soleil : bas quand elle écoute, haut quand elle parle ---------- */
 const c=$("toile"),x=c.getContext("2d"),calme=matchMedia("(prefers-reduced-motion:reduce)");
@@ -233,10 +284,10 @@ function taille(){const d=Math.min(devicePixelRatio||1,2);L=c.clientWidth;H=c.cl
 addEventListener("resize",taille);taille();
 function dessin(t){
   const dt=Math.min((t-avant)/1000,.05);avant=t;
-  const but={repos:.72,ecoute:.5,pense:.6,parle:1.3}[etat];
+  const but={repos:.72,ouvre:.62,ecoute:.5,pense:.6,parle:1.3}[etat];
   haut+=(but-haut)*(calme.matches?1:Math.min(1,dt*3));
   impulsion*=Math.exp(-dt*4);
-  const f={repos:.12,ecoute:.45,pense:.2,parle:.5}[etat]+impulsion*.5;
+  const f={repos:.12,ouvre:.2,ecoute:.45,pense:.2,parle:.5}[etat]+impulsion*.5;
   force+=(f-force)*Math.min(1,dt*6);
   if(!calme.matches)phase+=dt*(.7+force*2.6);
   const hz=H*.6,R=66,sy=hz-R*haut,cx=L>H&&H<=500?L*.79:L/2;
@@ -259,7 +310,7 @@ function dessin(t){
   $("soleil").style.top=sy+"px";$("soleil").style.left=cx+"px";
   requestAnimationFrame(dessin);
 }
-passer("repos");afficher(accueil());requestAnimationFrame(dessin);
+passer("repos","Appuie pour commencer");afficher(accueil());requestAnimationFrame(dessin);
 </script>
 </body>
 </html>
