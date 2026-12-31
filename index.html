@@ -49,6 +49,7 @@ dialog .coche{display:flex;gap:12px;align-items:center;margin:0 0 22px;font-weig
 .clair{background:#cfe0df}
 dialog :focus-visible{outline-color:#1d5a69}
 @media (orientation:landscape) and (max-height:500px){#dit,#bas{right:auto;width:54%}#dit{top:62px;font-size:22px;max-height:38dvh}#dit.long{font-size:18px}#bas{text-align:left}#entendu{margin:4px 0 10px}form{margin:0}}
+#sources{display:block;margin-top:10px;font-size:15px;font-weight:400;color:var(--brume)}#sources a{color:inherit}
 </style>
 </head>
 <body>
@@ -72,11 +73,12 @@ dialog :focus-visible{outline-color:#1d5a69}
   <label class="coche"><input id="suite" type="checkbox">Elle réécoute sans que j’appuie (moins fiable)</label>
   <label for="cle">Clé pour réfléchir</label><input id="cle" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…" style="width:100%;height:50px;padding:0 12px;font-size:17px;background:#fff;border:1px solid #6c8c92;border-radius:6px;margin-bottom:8px"><p id="infocle"></p>
   <div class="rang"><button class="plein fonce" id="essai" type="button">Écouter</button><button class="plein clair" id="fermer" type="button">Fermer</button></div>
+  <button class="lien" id="oublier" type="button" style="color:#1d5a69;width:100%;margin-top:10px">Oublier nos derniers échanges</button>
   <button class="lien" id="copier" type="button" style="color:#1d5a69;width:100%;margin-top:10px">Copier le journal technique</button>
 </dialog>
 <script>
 "use strict";
-const VERSION="1.2";
+const VERSION="1.3";
 const $=i=>document.getElementById(i);
 
 /* ---------- Journal technique : jamais les paroles, rien n'est envoyé ---------- */
@@ -85,8 +87,9 @@ const noter=m=>{journal.push(((Date.now()-T0)/1000).toFixed(1)+"s "+m);if(journa
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- Réglages, gardés sur ce téléphone ---------- */
-const reg={voix:"",ton:.9,debit:.95,reecoute:false,cle:""};
+const reg={voix:"",ton:1,debit:1,reecoute:false,cle:""};
 try{Object.assign(reg,JSON.parse(localStorage.getItem("odana-reglages")||"{}"))}catch(e){}
+if(!reg.v13){reg.v13=true;reg.ton=1;reg.debit=1} // voix naturelle, sans déformation
 const garder=()=>{try{localStorage.setItem("odana-reglages",JSON.stringify(reg))}catch(e){}};
 
 /* ---------- Cerveau : réponses d'exemple (V1) ----------
@@ -109,39 +112,53 @@ const REPONSES=[
 ];
 /* ---------- Cerveau : Claude, si une clé est enregistrée sur ce téléphone ---------- */
 const CARACTERE=`Tu es Odana, la partenaire de réflexion et de travail de Stéphane. Tu es une intelligence artificielle et tu le dis simplement si on te le demande.
-Tu le tutoies et tu parles français. Tu es calme, curieuse, créative, franche, bienveillante sans complaisance, avec une touche d'humour et d'autodérision.
+Tu le tutoies et tu parles français. Tu es chaleureuse, calme, curieuse, créative, franche, bienveillante sans complaisance, avec une touche d'humour et d'autodérision.
 Il reste le décideur : tu conseilles, tu contredis quand c'est utile, tu proposes des alternatives, sans jamais imposer ni flatter.
-Tu distingues les faits, les hypothèses et les opinions. Tu n'inventes jamais un chiffre, une source ou une loi : si tu ne sais pas, tu le dis. Tu n'as pas accès à internet, ni à la météo, ni au trafic. Pour la réglementation, le juridique, la santé ou la bourse, tu signales ce qu'il faut vérifier auprès d'une source officielle ou d'un professionnel.
-Tu ne prétends jamais avoir fait une action : ici, tu peux seulement discuter, et tu oublies la conversation quand l'application se ferme.
-Ta réponse est lue à voix haute, peut-être pendant qu'il conduit : une à trois phrases courtes, une seule idée à la fois, sans liste, sans mise en forme, sans émoji. Ne lui demande jamais de regarder l'écran. Un sujet long attend qu'il soit à l'arrêt.
+Tu distingues les faits, les hypothèses et les opinions. Tu n'inventes jamais un chiffre, une source ou une loi : si tu ne sais pas, tu le dis. Tu peux chercher sur internet : fais-le pour tout ce qui change (météo, actualité, prix, horaires, règles) et dis d'où vient l'information, sans lire d'adresse web. Tu n'as pas le trafic en direct ni sa position : demande-lui la ville si besoin, il vit en région bordelaise. Pour la réglementation, le juridique, la santé ou la bourse, tu signales ce qu'il faut vérifier auprès d'une source officielle ou d'un professionnel.
+Tu ne prétends jamais avoir fait une action : ici, tu peux discuter et chercher sur internet, mais pas envoyer de message, ni appeler, ni toucher à son agenda. Tu te souviens seulement de vos derniers échanges.
+Ta réponse est lue à voix haute, peut-être pendant qu'il conduit : une à trois phrases courtes, une seule idée à la fois, sans liste, sans mise en forme, sans émoji. Parle comme dans une vraie conversation, avec des phrases fluides et des mots simples. Ne lui demande jamais de regarder l'écran. Un sujet long attend qu'il soit à l'arrêt.
 Ce qu'il dit vient d'une dictée : si un mot semble mal transcrit, devine le sens ou fais répéter.
 S'il parle de mourir ou de se faire du mal, prends-le au sérieux, avec chaleur, et donne le 3114, gratuit, jour et nuit, ou le 15 en danger immédiat.`;
 let fil=[];
+try{fil=JSON.parse(localStorage.getItem("odana-fil")||"[]")}catch(e){}
+const garderFil=()=>{try{localStorage.setItem("odana-fil",JSON.stringify(fil))}catch(e){}};
 async function reflechir(t){
-  const messages=[...fil,{role:"user",content:t}],stop=new AbortController(),g=setTimeout(()=>stop.abort(),30000),d=Date.now();
+  const base=[...fil,{role:"user",content:t}],stop=new AbortController(),g=setTimeout(()=>stop.abort(),60000),d=Date.now();
+  const non=texte=>({texte});let messages=base,blocs=[];
   try{
-    const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",signal:stop.signal,
-      headers:{"content-type":"application/json","x-api-key":reg.cle,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
-      body:JSON.stringify({model:"claude-haiku-5-5",max_tokens:2000,output_config:{effort:"low"},
-        system:CARACTERE+"\nNous sommes le "+new Date().toLocaleString("fr-FR",{dateStyle:"full",timeStyle:"short"})+".",messages})});
-    const j=await r.json().catch(()=>({}));
-    noter("cerveau : "+r.status+" en "+(Date.now()-d)+" ms");
-    if(!r.ok){
-      if(r.status===401||r.status===403)return "Ma clé n'est pas acceptée. Vérifie-la dans les réglages.";
-      if(/credit|billing/i.test(j.error?.message||"")||r.status===402)return "Il n'y a plus de crédit sur ton compte développeur. Il faut en remettre pour que je réfléchisse.";
-      if(r.status===429||r.status>=500)return "Mon cerveau est débordé. Redemande-moi dans une minute.";
-      noter("cerveau : "+(j.error?.type||"erreur"));return "Mon cerveau a refusé la demande. Copie le journal technique et montre-le à Claude.";
+    for(let n=0;n<4;n++){
+      const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",signal:stop.signal,
+        headers:{"content-type":"application/json","x-api-key":reg.cle,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+        body:JSON.stringify({model:"claude-haiku-5-5",max_tokens:3000,output_config:{effort:"low"},
+          system:CARACTERE+"\nNous sommes le "+new Date().toLocaleString("fr-FR",{dateStyle:"full",timeStyle:"short"})+".",
+          tools:[{type:"web_search_20250305",name:"web_search",max_uses:3,user_location:{type:"approximate",country:"FR",timezone:"Europe/Paris"}}],messages})});
+      const j=await r.json().catch(()=>({}));
+      noter("cerveau : "+r.status+" en "+(Date.now()-d)+" ms, recherches "+(j.usage?.server_tool_use?.web_search_requests||0));
+      if(!r.ok){
+        const m=j.error?.message||"";
+        if(r.status===401||r.status===403)return non("Ma clé n'est pas acceptée. Vérifie-la dans les réglages.");
+        if(/credit|billing/i.test(m)||r.status===402)return non("Il n'y a plus de crédit sur ton compte développeur. Il faut en remettre pour que je réfléchisse.");
+        if(r.status===429||r.status>=500)return non("Mon cerveau est débordé. Redemande-moi dans une minute.");
+        noter("cerveau : "+(j.error?.type||"erreur")+(/web search/i.test(m)?", recherche internet désactivée":""));
+        return non("Mon cerveau a refusé la demande. Copie le journal technique et montre-le à Claude.");
+      }
+      blocs=blocs.concat(j.content||[]);
+      if(j.stop_reason!=="pause_turn")break;
+      messages=[...base,{role:"assistant",content:blocs}];
     }
-    const texte=(j.content||[]).filter(b=>b.type==="text").map(b=>b.text).join(" ").replace(/[*#_`]/g,"").replace(/\s+/g," ").trim();
-    if(!texte)return "Je n'ai pas trouvé de réponse. Redis-le-moi autrement.";
-    fil=[...messages,{role:"assistant",content:texte}].slice(-20);
-    return texte;
-  }catch(e){noter("cerveau : "+e.name);return "Je n'arrive pas à joindre mon cerveau. Vérifie ta connexion, puis réessaie."}
+    // On ne lit que la réponse finale, pas « je vais chercher ».
+    const k=blocs.map(b=>b.type).lastIndexOf("web_search_tool_result"),finale=blocs.slice(k+1).filter(b=>b.type==="text");
+    const texte=finale.map(b=>b.text).join("").replace(/https?:\/\/\S+/g,"").replace(/[*#_`]/g,"").replace(/\s+/g," ").trim();
+    if(!texte)return non("Je n'ai pas trouvé de réponse. Redis-le-moi autrement.");
+    const sources=[...new Set(finale.flatMap(b=>b.citations||[]).map(c=>c.url).filter(u=>/^https?:/.test(u||"")))].slice(0,3);
+    fil=[...base,{role:"assistant",content:texte}].slice(-20);garderFil();
+    return {texte,sources};
+  }catch(e){noter("cerveau : "+e.name);return non("Je n'arrive pas à joindre mon cerveau. Vérifie ta connexion, puis réessaie.")}
   finally{clearTimeout(g)}
 }
 async function repondre(t){
   const s=simple(t);
-  if(reg.cle)return {texte:await reflechir(t),fin:/^(au revoir|bonne nuit|a demain)\b/.test(s)};
+  if(reg.cle)return {...await reflechir(t),fin:/^(au revoir|bonne nuit|a demain)\b/.test(s)};
   for(const [r,f,fin] of REPONSES) if(r.test(s)) return {texte:f(),fin:!!fin};
   return {texte:"Je t'ai bien entendu, mais je n'ai pas encore de cerveau pour répondre à ça. Pour m'en donner un, ajoute ta clé dans les réglages."};
 }
@@ -158,7 +175,10 @@ const ETATS={
 };
 let etat="repos",accueilli=false,tour=0;
 function passer(e,msg){etat=e;$("etat").textContent=msg||ETATS[e][0];$("soleil").innerHTML=ETATS[e][1];$("soleil").setAttribute("aria-label",ETATS[e][2])}
-function afficher(t){$("dit").textContent=t;$("dit").classList.toggle("long",t.length>110);$("dit").scrollTop=0}
+function afficher(t,sources){$("dit").textContent=t;
+  if(sources?.length){const d=document.createElement("span");d.id="sources";d.append("Sources : ");
+    sources.forEach((u,i)=>{const a=document.createElement("a");a.href=u;a.target="_blank";a.rel="noopener";a.textContent=new URL(u).hostname.replace(/^www\./,"");if(i)d.append(", ");d.append(a)});$("dit").append(d)}
+  $("dit").classList.toggle("long",t.length>110);$("dit").scrollTop=0}
 const accueil=()=>{const h=new Date().getHours();return (h>=18||h<5?"Bonsoir":"Bonjour")+" Stéphane. Comment vas-tu, et que puis-je faire pour toi ?"};
 
 /* ---------- Voix ---------- */
@@ -184,7 +204,7 @@ function silence(){prise++;if(synth&&(synth.speaking||synth.pending)){synth.canc
 function lancer(t,avecVoix,delai){
   return new Promise(ok=>{
     const v=avecVoix?(voix.find(v=>v.voiceURI===reg.voix)||voix[0]):null;
-    const phrases=t.match(/[^.!?]+[.!?]*\s*/g)||[t];
+    const phrases=[t];
     let garde,debut=0,fini=false;
     const fin=b=>{if(fini)return;fini=true;clearTimeout(garde);ok(b)};
     const armer=ms=>{clearTimeout(garde);garde=setTimeout(()=>fin(!!debut),ms)};
@@ -221,13 +241,13 @@ async function dire(t){
   }
   return false;
 }
-async function parler(t,ecouterApres,redite){
-  const moi=++tour;aRedire=null;couperMicro();afficher(t);passer("parle");
+async function parler(t,ecouterApres,redite,sources){
+  const moi=++tour;aRedire=null;couperMicro();afficher(t,sources);passer("parle");
   const entendu=await dire(t);
   if(moi!==tour)return;
   if(!entendu){
     if(redite)return passer("repos","Pas de son : vérifie le volume et le mode silencieux");
-    aRedire=[t,ecouterApres];return passer("repos","Le son n’est pas parti. Appuie pour m’entendre");
+    aRedire=[t,ecouterApres,sources];return passer("repos","Le son n’est pas parti. Appuie pour m’entendre");
   }
   if(ecouterApres&&reg.reecoute&&!document.hidden)ecouter(true);else passer("repos",ecouterApres?"Appuie pour me répondre":"");
 }
@@ -282,7 +302,7 @@ async function recevoir(t){
   const moi=++tour;$("entendu").textContent="Toi : "+t;passer("pense");
   const [rep]=await Promise.all([repondre(t),new Promise(r=>setTimeout(r,450))]);
   if(moi!==tour)return;
-  parler(rep.texte,!rep.fin);
+  parler(rep.texte,!rep.fin,false,rep.sources);
 }
 
 /* ---------- Gestes ---------- */
@@ -290,10 +310,10 @@ function appui(){
   if(etat==="pense"){tour++;return passer("repos")}
   if(!accueilli){accueilli=true;return parler(accueil(),true)}
   if(etat==="ecoute"||etat==="ouvre")return finirEcoute();
-  if(aRedire){const [t,e]=aRedire;return parler(t,e,true)}
+  if(aRedire){const [t,e,o]=aRedire;return parler(t,e,true,o)}
   ecouter(false);
 }
-$("scene").addEventListener("click",e=>{if(e.target.closest("form,#ouvrir"))return;$("texte").blur();appui()});
+$("scene").addEventListener("click",e=>{if(e.target.closest("form,#ouvrir,#sources"))return;$("texte").blur();appui()});
 $("ecrire").addEventListener("submit",e=>{e.preventDefault();const t=$("texte").value.trim();if(!t)return;$("texte").value="";$("texte").blur();accueilli=true;couperMicro();
   aRedire=null;silence();try{synth?.speak(new SpeechSynthesisUtterance(" "))}catch(x){} // autorise le son sur iPhone
   recevoir(t)});
@@ -303,7 +323,8 @@ $("fermer").onclick=()=>$("reglages").close();
 $("reglages").addEventListener("close",()=>silence());
 $("reglages").addEventListener("click",e=>{if(e.target===$("reglages"))$("reglages").close()});
 const etatCle=()=>{$("infocle").textContent=reg.cle?"Clé enregistrée sur ce téléphone. Efface-la pour revenir aux phrases d’exemple.":"Sans clé, elle n’a que des phrases d’exemple. La clé reste sur ce téléphone."};
-$("cle").oninput=e=>{reg.cle=e.target.value.replace(/[^\x21-\x7e]/g,"");fil=[];garder();etatCle()};
+$("cle").oninput=e=>{reg.cle=e.target.value.replace(/[^\x21-\x7e]/g,"");garder();etatCle()};
+$("oublier").onclick=()=>{fil=[];garderFil();$("oublier").textContent="C’est oublié"};
 $("copier").onclick=async()=>{
   const t="Odana "+VERSION+(navigator.standalone?" (écran d'accueil)":" (navigateur)")+"\n"+navigator.userAgent+"\n"+voix.length+" voix françaises, micro "+(Reco?"présent":"absent")+"\n"+journal.join("\n");
   try{await navigator.clipboard.writeText(t);$("copier").textContent="Journal copié"}catch(e){prompt("Copie ce texte :",t)}
